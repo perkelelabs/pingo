@@ -2,6 +2,9 @@
 name = "pingo"
 version = "0.1.0"
 edition = "2021"
+description = "Ping a host and see the latency as a bar of x's"
+license = "MIT"
+repository = "https://github.com/perkelelabs/pingo"
 
 [dependencies]
 libc = "0.2"
