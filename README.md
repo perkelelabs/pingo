@@ -24,12 +24,17 @@ One `x` per 4 ms:
 
 A ping that gets no reply within the interval prints an empty line.
 
+On a terminal the bar is colored by latency: green when fast, fading through
+yellow (50 ms) to red (100 ms and up). Color is off when piped or when
+`NO_COLOR` is set; force it with `--color` / `--no-color`.
+
 ## Usage
 
 ```
 pingo                 # ping 1.1.1.1 every second
 pingo example.com     # any host, IPv4 or IPv6
 pingo -i 0.2 8.8.8.8  # custom interval in seconds
+pingo --no-color      # plain output
 ```
 
 ## How it works

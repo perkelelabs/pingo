@@ -2,6 +2,7 @@
 //!
 //! One `x` per 4 ms bucket: 0-3 ms -> x, 4-7 ms -> xx, 8-11 ms -> xxx, ...
 //! A lost / timed out ping prints an empty line.
+//! On a terminal the bar is colored from green (fast) through yellow to red (>= 100 ms).
 //!
 //! Uses unprivileged ICMP datagram sockets (net.ipv4.ping_group_range), no root needed.
 
@@ -18,6 +19,24 @@ fn bar(ms: Option<f64>) -> String {
         None => String::new(),
         Some(ms) => "x".repeat((ms.max(0.0) / BUCKET_MS) as usize + 1),
     }
+}
+
+/// Latency at which the color is fully red.
+const RED_MS: f64 = 100.0;
+
+/// Pure mapping from latency to RGB: green (0 ms) -> yellow -> red (>= RED_MS).
+fn color(ms: f64) -> (u8, u8, u8) {
+    let t = (ms / RED_MS).clamp(0.0, 1.0);
+    if t < 0.5 {
+        ((t * 2.0 * 255.0).round() as u8, 255, 0)
+    } else {
+        (255, ((1.0 - (t - 0.5) * 2.0) * 255.0).round() as u8, 0)
+    }
+}
+
+fn colorize(s: &str, ms: f64) -> String {
+    let (r, g, b) = color(ms);
+    format!("\x1b[38;2;{r};{g};{b}m{s}\x1b[0m")
 }
 
 struct Pinger {
@@ -119,7 +138,8 @@ impl Drop for Pinger {
 }
 
 fn usage() -> ! {
-    eprintln!("usage: pingo [-i seconds] [host]   (default host 1.1.1.1, interval 1s)");
+    eprintln!("usage: pingo [-i seconds] [--color|--no-color] [host]");
+    eprintln!("  default host 1.1.1.1, interval 1s, color when stdout is a terminal");
     process::exit(2);
 }
 
@@ -134,6 +154,7 @@ fn resolve(host: &str) -> Option<SocketAddr> {
 fn main() {
     let mut host = String::from("1.1.1.1");
     let mut interval = Duration::from_secs(1);
+    let mut color_mode: Option<bool> = None;
     let mut args = env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -144,6 +165,8 @@ fn main() {
                 }
                 interval = Duration::from_secs_f64(s);
             }
+            "--color" => color_mode = Some(true),
+            "--no-color" => color_mode = Some(false),
             "-h" | "--help" => usage(),
             _ => host = a,
         }
@@ -158,6 +181,14 @@ fn main() {
         process::exit(1);
     });
 
+    let use_color = match color_mode {
+        Some(c) => c,
+        None => {
+            env::var_os("NO_COLOR").map_or(true, |v| v.is_empty())
+                && unsafe { libc::isatty(libc::STDOUT_FILENO) } == 1
+        }
+    };
+
     let stdout = io::stdout();
     let mut seq: u16 = 0;
     loop {
@@ -171,7 +202,11 @@ fn main() {
             _ => None,
         };
         let mut out = stdout.lock();
-        if writeln!(out, "{}", bar(rtt)).and_then(|_| out.flush()).is_err() {
+        let line = match rtt {
+            Some(ms) if use_color => colorize(&bar(rtt), ms),
+            _ => bar(rtt),
+        };
+        if writeln!(out, "{line}").and_then(|_| out.flush()).is_err() {
             return; // broken pipe
         }
         drop(out);
@@ -184,7 +219,18 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::bar;
+    use super::{bar, color};
+
+    #[test]
+    fn colors() {
+        assert_eq!(color(0.0), (0, 255, 0));
+        assert_eq!(color(50.0), (255, 255, 0));
+        assert_eq!(color(100.0), (255, 0, 0));
+        assert_eq!(color(500.0), (255, 0, 0));
+        assert_eq!(color(-5.0), (0, 255, 0));
+        let (r, g, _) = color(25.0);
+        assert!(r > 100 && r < 150 && g == 255);
+    }
 
     #[test]
     fn buckets() {
