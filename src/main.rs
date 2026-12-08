@@ -1,6 +1,8 @@
-//! pingo: ping a host and print latency as a bar of x's.
+//! pingo: ping a host and print latency as a bar.
 //!
-//! One `x` per 4 ms bucket: 0-3 ms -> x, 4-7 ms -> xx, 8-11 ms -> xxx, ...
+//! One character per 4 ms bucket: 0-3 ms -> 1 char, 4-7 ms -> 2, 8-11 ms -> 3, ...
+//! The last character is a partial block (eighths) showing where in its bucket
+//! the latency falls, e.g. 5 ms -> `█▍`. `--ascii` prints plain `x`s instead.
 //! A lost / timed out ping prints an empty line.
 //! On a terminal the bar is colored from green (fast) through yellow to red (>= 100 ms).
 //!
@@ -12,13 +14,21 @@ use std::time::{Duration, Instant};
 use std::{env, mem, process, thread};
 
 const BUCKET_MS: f64 = 4.0;
+const EIGHTHS: [char; 8] = ['▏', '▎', '▍', '▌', '▋', '▊', '▉', '█'];
 
 /// Pure mapping from latency to bar.
-fn bar(ms: Option<f64>) -> String {
-    match ms {
-        None => String::new(),
-        Some(ms) => "x".repeat((ms.max(0.0) / BUCKET_MS) as usize + 1),
+fn bar(ms: Option<f64>, ascii: bool) -> String {
+    let Some(ms) = ms else { return String::new() };
+    let ms = ms.max(0.0);
+    let full = (ms / BUCKET_MS) as usize;
+    if ascii {
+        return "x".repeat(full + 1);
     }
+    let rem = ms - full as f64 * BUCKET_MS; // [0, BUCKET_MS)
+    let eighth = ((rem / BUCKET_MS * 8.0) as usize).min(7);
+    let mut s = "█".repeat(full);
+    s.push(EIGHTHS[eighth]);
+    s
 }
 
 /// Latency at which the color is fully red.
@@ -138,7 +148,7 @@ impl Drop for Pinger {
 }
 
 fn usage() -> ! {
-    eprintln!("usage: pingo [-i seconds] [--color|--no-color] [host]");
+    eprintln!("usage: pingo [-i seconds] [--color|--no-color] [--ascii] [host]");
     eprintln!("  default host 1.1.1.1, interval 1s, color when stdout is a terminal");
     process::exit(2);
 }
@@ -155,6 +165,7 @@ fn main() {
     let mut host = String::from("1.1.1.1");
     let mut interval = Duration::from_secs(1);
     let mut color_mode: Option<bool> = None;
+    let mut ascii = false;
     let mut args = env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -167,6 +178,7 @@ fn main() {
             }
             "--color" => color_mode = Some(true),
             "--no-color" => color_mode = Some(false),
+            "--ascii" => ascii = true,
             "-h" | "--help" => usage(),
             _ => host = a,
         }
@@ -203,8 +215,8 @@ fn main() {
         };
         let mut out = stdout.lock();
         let line = match rtt {
-            Some(ms) if use_color => colorize(&bar(rtt), ms),
-            _ => bar(rtt),
+            Some(ms) if use_color => colorize(&bar(rtt, ascii), ms),
+            _ => bar(rtt, ascii),
         };
         if writeln!(out, "{line}").and_then(|_| out.flush()).is_err() {
             return; // broken pipe
@@ -234,14 +246,32 @@ mod tests {
 
     #[test]
     fn buckets() {
-        assert_eq!(bar(None), "");
-        assert_eq!(bar(Some(0.0)), "x");
-        assert_eq!(bar(Some(3.9)), "x");
-        assert_eq!(bar(Some(4.0)), "xx");
-        assert_eq!(bar(Some(7.9)), "xx");
-        assert_eq!(bar(Some(8.0)), "xxx");
-        assert_eq!(bar(Some(11.9)), "xxx");
-        assert_eq!(bar(Some(12.0)), "xxxx");
-        assert_eq!(bar(Some(-1.0)), "x");
+        let a = |ms| bar(ms, true);
+        assert_eq!(a(None), "");
+        assert_eq!(a(Some(0.0)), "x");
+        assert_eq!(a(Some(3.9)), "x");
+        assert_eq!(a(Some(4.0)), "xx");
+        assert_eq!(a(Some(7.9)), "xx");
+        assert_eq!(a(Some(8.0)), "xxx");
+        assert_eq!(a(Some(11.9)), "xxx");
+        assert_eq!(a(Some(12.0)), "xxxx");
+        assert_eq!(a(Some(-1.0)), "x");
+    }
+
+    #[test]
+    fn blocks() {
+        let b = |ms| bar(Some(ms), false);
+        assert_eq!(bar(None, false), "");
+        assert_eq!(b(0.0), "▏");
+        assert_eq!(b(2.0), "▋");
+        assert_eq!(b(3.9), "█");
+        assert_eq!(b(4.0), "█▏");
+        assert_eq!(b(5.0), "█▍");
+        assert_eq!(b(11.9), "███");
+        assert_eq!(b(12.0), "███▏");
+        for ms in 0..200 {
+            let ms = ms as f64 * 0.37;
+            assert_eq!(b(ms).chars().count(), bar(Some(ms), true).len());
+        }
     }
 }

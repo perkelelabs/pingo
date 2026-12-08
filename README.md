@@ -1,26 +1,27 @@
 # pingo
 
-Ping a host and see the latency as a bar of `x`s. Nothing else.
+Ping a host and see the latency as a bar. Nothing else.
 
 ```
 $ pingo
-xx
-xxx
-xx
-xxxxxxxxxxxxxx
+█▌
+██▎
+█▍
+█████████████▋
 
-xxx
+██▊
 ```
 
-One `x` per 4 ms:
+One character per 4 ms. The last character is a partial block (in eighths,
+0.5 ms each) showing where in its 4 ms bucket the latency falls:
 
-| latency  | output  |
-|----------|---------|
-| 0-3 ms   | `x`     |
-| 4-7 ms   | `xx`    |
-| 8-11 ms  | `xxx`   |
-| ...      | ...     |
-| no reply | *(empty line)* |
+| latency  | output  | `--ascii` |
+|----------|---------|-----------|
+| 0-3 ms   | `▏`...`█` | `x`     |
+| 4-7 ms   | `█▏`...`██` | `xx`  |
+| 8-11 ms  | `██▏`...`███` | `xxx` |
+| ...      | ...     | ...       |
+| no reply | *(empty line)* | *(empty line)* |
 
 A ping that gets no reply within the interval prints an empty line.
 
@@ -34,7 +35,8 @@ yellow (50 ms) to red (100 ms and up). Color is off when piped or when
 pingo                 # ping 1.1.1.1 every second
 pingo example.com     # any host, IPv4 or IPv6
 pingo -i 0.2 8.8.8.8  # custom interval in seconds
-pingo --no-color      # plain output
+pingo --no-color      # no colors
+pingo --ascii         # x's instead of block characters
 ```
 
 ## How it works
