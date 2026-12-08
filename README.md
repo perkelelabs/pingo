@@ -2,15 +2,7 @@
 
 Ping a host and see the latency as a bar. Nothing else.
 
-```
-$ pingo
-█▌
-██▎
-█▍
-█████████████▋
-
-██▊
-```
+![pingo demo](demo.gif)
 
 One character per 4 ms. The last character is a partial block (in eighths,
 0.5 ms each) showing where in its 4 ms bucket the latency falls:
